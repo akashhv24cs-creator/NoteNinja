@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Filter, Book, Download, Eye, Calendar, User, FileText, Loader2, BookOpen } from 'lucide-react';
+import { Search, Filter, Book, Download, Eye, FileText, Loader2, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import Sidebar from '../components/Sidebar';
@@ -18,7 +19,12 @@ const ExploreNotes = () => {
   const branches = ['CSE', 'ISE', 'ECE', 'EEE', 'MECH', 'CIVIL', 'AIML'];
   const semesters = [1, 2, 3, 4, 5, 6, 7, 8];
 
-  const fetchNotes = async () => {
+  const active = useRef(null);
+  const fetchNotes = useCallback(async () => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     setLoading(true);
     try {
       let url = `/engineering-notes?sort=${sortOption}`;
@@ -26,22 +32,22 @@ const ExploreNotes = () => {
       if (branchFilter) url += `&branch=${branchFilter}`;
       if (semFilter) url += `&semester=${semFilter}`;
 
-      const res = await api.get(url);
-      setNotes(res.data.notes || []);
+      const res = await api.get(url, { signal });
+      if (!signal.aborted) setNotes(res.data.notes || []);
     } catch (error) {
-      console.error('Error fetching notes:', error);
+      if (!signal.aborted) toast.error(error.response?.data?.message || 'Could not load shared notes');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  };
+  }, [searchQuery, branchFilter, semFilter, sortOption]);
 
   useEffect(() => {
-    const delayDebounceFn = setTimeout(() => {
-      fetchNotes();
-    }, 500);
-
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery, branchFilter, semFilter, sortOption]);
+    const timer = setTimeout(fetchNotes, 300);
+    return () => {
+      clearTimeout(timer);
+      active.current?.abort();
+    };
+  }, [fetchNotes]);
 
   const handleDownload = async (noteId, filename) => {
     try {
@@ -56,18 +62,20 @@ const ExploreNotes = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       
       // Refresh to update download count locally (optional, but good for UX)
-      setNotes(notes.map(n => n._id === noteId ? { ...n, downloads: n.downloads + 1 } : n));
+      setNotes(previous => previous.map(n => n._id === noteId ? { ...n, downloads: n.downloads + 1 } : n));
     } catch (error) {
       console.error('Download error:', error);
+      toast.error("Could not download this note");
     }
   };
 
   return (
     <div className="flex min-h-screen bg-[#0b0f19]">
       <Sidebar />
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10 transition-all">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10 transition-all">
         
         {/* Header & Search */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-10">

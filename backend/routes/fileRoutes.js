@@ -23,4 +23,11 @@ router.route('/download/:fileId')
 router.route('/:fileId')
   .delete(deleteFile);
 
+router.param('fileId', (req, res, next, value) => {
+  if (!/^[a-f0-9]{24}$/i.test(value)) {
+    return res.status(400).json({ success: false, message: 'Invalid ID' });
+  }
+  next();
+});
+
 module.exports = router;

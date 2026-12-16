@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Download, Eye, Calendar, User, FileText, Book, Tag, Hash, Building2, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '../services/api';
+import api, { readUser } from '../services/api';
 import Sidebar from '../components/Sidebar';
 
 const NoteDetails = () => {
@@ -11,7 +10,7 @@ const NoteDetails = () => {
   const navigate = useNavigate();
   const [note, setNote] = useState(null);
   const [loading, setLoading] = useState(true);
-  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const currentUser = readUser();
 
   useEffect(() => {
     const fetchNoteDetails = async () => {
@@ -43,6 +42,7 @@ const NoteDetails = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       
       setNote(prev => ({ ...prev, downloads: prev.downloads + 1 }));
     } catch (error) {
@@ -68,7 +68,7 @@ const NoteDetails = () => {
     return (
       <div className="flex min-h-screen bg-[#0b0f19]">
         <Sidebar />
-        <main className="flex-1 md:ml-[280px] p-6 flex items-center justify-center">
+        <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 flex items-center justify-center">
           <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
         </main>
       </div>
@@ -80,7 +80,7 @@ const NoteDetails = () => {
   return (
     <div className="flex min-h-screen bg-[#0b0f19]">
       <Sidebar />
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10">
         
         <button 
           onClick={() => navigate(-1)}
@@ -136,7 +136,7 @@ const NoteDetails = () => {
                   </div>
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-400 flex items-center gap-2"><User className="w-4 h-4" /> By</span>
-                    <span className="text-white font-medium">{note.userId?.name || 'Student'}</span>
+                    <span className="text-white font-medium">{note.userId?.username || 'Student'}</span>
                   </div>
                 </div>
 

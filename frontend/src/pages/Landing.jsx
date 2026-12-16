@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { BookOpen, Shield, Zap, Search, HardDrive, Layers, ArrowRight } from 'lucide-react';
@@ -104,6 +103,21 @@ const Landing = () => {
           </div>
         </section>
 
+        <section id="how-it-works" className="scroll-mt-24 pb-20">
+          <h2 className="text-center text-3xl font-bold mb-8">How it works</h2>
+          <ol className="grid gap-5 md:grid-cols-3">
+            {[
+              ['Create an account', 'Sign up and open your dashboard.'],
+              ['Organize your work', 'Write notes with tags and store personal files in Documents & PDFs.'],
+              ['Share with classmates', 'Use Upload Note to publish a PDF or explore notes by branch and semester.'],
+            ].map(([title, detail], index) => (
+              <li key={title} className="glass-card rounded-2xl p-6">
+                <h3 className="text-lg font-semibold mb-2">{index + 1}. {title}</h3>
+                <p className="text-gray-400">{detail}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
       </main>
       
       <footer className="border-t border-white/10 py-8 text-center text-gray-500 text-sm glass-panel relative z-10">

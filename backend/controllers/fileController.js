@@ -1,3 +1,4 @@
+const escapeSearch = require('../services/search');
 const mongoose = require('mongoose');
 const File = require('../models/File');
 const { Readable } = require('stream');
@@ -46,6 +47,7 @@ exports.uploadFile = async (req, res) => {
           file: fileDoc
         });
       } catch (err) {
+        await bucket.delete(uploadStream.id).catch(console.error);
         console.error('File Model Save Error:', err);
         res.status(500).json({ success: false, message: 'Error saving file metadata' });
       }
@@ -65,7 +67,7 @@ exports.getFiles = async (req, res) => {
     let query = { userId: req.user.id };
 
     if (search) {
-      query.originalName = { $regex: search, $options: 'i' };
+      query.originalName = { $regex: escapeSearch(search), $options: 'i' };
     }
 
     const files = await File.find(query).sort({ uploadDate: -1 });
@@ -100,13 +102,15 @@ exports.downloadFile = async (req, res) => {
     });
 
     res.set('Content-Type', fileDoc.fileType);
-    res.set('Content-Disposition', `inline; filename="${fileDoc.originalName}"`);
+    res.attachment(fileDoc.originalName);
 
     const downloadStream = bucket.openDownloadStream(new mongoose.Types.ObjectId(req.params.fileId));
 
     downloadStream.on('error', (error) => {
       console.error('GridFS Download Stream Error:', error);
-      res.status(404).json({ success: false, message: 'Error streaming file' });
+      if (res.headersSent) return res.destroy();
+      res.removeHeader('Content-Disposition');
+      res.type('json').status(404).json({ success: false, message: 'Error streaming file' });
     });
 
     downloadStream.pipe(res);
@@ -120,7 +124,7 @@ exports.downloadFile = async (req, res) => {
 // @route   DELETE /api/files/:fileId
 exports.deleteFile = async (req, res) => {
   try {
-    const fileDoc = await File.findOneAndDelete({ fileId: req.params.fileId, userId: req.user.id });
+    const fileDoc = await File.findOne({ fileId: req.params.fileId, userId: req.user.id });
     if (!fileDoc) {
       return res.status(404).json({ success: false, message: 'File not found or unauthorized' });
     }
@@ -130,7 +134,8 @@ exports.deleteFile = async (req, res) => {
       bucketName: 'uploads'
     });
 
-    await bucket.delete(new mongoose.Types.ObjectId(req.params.fileId));
+    await bucket.delete(fileDoc.fileId);
+    await File.deleteOne({ _id: fileDoc._id });
 
     res.status(200).json({ success: true, message: 'File deleted successfully' });
   } catch (error) {

@@ -1,5 +1,4 @@
-import React from 'react';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/theme';
 
 /* Custom shuriken-notebook SVG icon */
 const NinjaIcon = ({ size = 24 }) => (

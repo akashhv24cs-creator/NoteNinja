@@ -1,3 +1,4 @@
+const secret = require('../services/secret');
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -6,10 +7,12 @@ const jwt = require('jsonwebtoken');
 // @route   POST /api/auth/signup
 exports.signup = async (req, res) => {
   try {
-    const { username, email, password } = req.body;
+    const { password } = req.body || {};
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!username || !email || !password) {
-      return res.status(400).json({ success: false, message: 'Please provide all required fields' });
+    if (username.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Enter a valid email, a username of at least 3 characters and a password of at least 6 characters' });
     }
 
     // Check if user already exists
@@ -32,7 +35,7 @@ exports.signup = async (req, res) => {
     // Generate JWT token
     const token = jwt.sign(
       { id: user._id, username: user.username, email: user.email },
-      process.env.JWT_SECRET || 'noteninja_super_secret_jwt_key_2026_premium_saas',
+      secret,
       { expiresIn: '7d' }
     );
 
@@ -48,7 +51,7 @@ exports.signup = async (req, res) => {
     });
   } catch (error) {
     console.error('Signup Error:', error);
-    res.status(500).json({ success: false, message: error.message || 'Server error during signup' });
+    res.status(500).json({ success: false, message: 'Server error during signup' });
   }
 };
 
@@ -56,9 +59,10 @@ exports.signup = async (req, res) => {
 // @route   POST /api/auth/login
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { password } = req.body || {};
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
 
-    if (!email || !password) {
+    if (!email || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, message: 'Please provide email and password' });
     }
 
@@ -77,7 +81,7 @@ exports.login = async (req, res) => {
     // Generate token
     const token = jwt.sign(
       { id: user._id, username: user.username, email: user.email },
-      process.env.JWT_SECRET || 'noteninja_super_secret_jwt_key_2026_premium_saas',
+      secret,
       { expiresIn: '7d' }
     );
 

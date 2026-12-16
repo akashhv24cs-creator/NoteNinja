@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, Shield, Zap } from 'lucide-react';
@@ -43,7 +43,6 @@ const Navbar = () => {
         <div className="hidden md:flex items-center gap-8">
           <a href="#features" className="text-gray-300 hover:text-white transition-colors text-sm font-medium">Features</a>
           <a href="#how-it-works" className="text-gray-300 hover:text-white transition-colors text-sm font-medium">How it Works</a>
-          <a href="#pricing" className="text-gray-300 hover:text-white transition-colors text-sm font-medium">Premium</a>
         </div>
 
         <div className="hidden md:flex items-center gap-4">
@@ -104,7 +103,6 @@ const Navbar = () => {
           >
             <a href="#features" onClick={() => setIsOpen(false)} className="text-gray-300 hover:text-white py-2 font-medium">Features</a>
             <a href="#how-it-works" onClick={() => setIsOpen(false)} className="text-gray-300 hover:text-white py-2 font-medium">How it Works</a>
-            <a href="#pricing" onClick={() => setIsOpen(false)} className="text-gray-300 hover:text-white py-2 font-medium">Premium</a>
             
             <div className="h-[1px] bg-white/10 my-2" />
             <div className="flex items-center justify-between">

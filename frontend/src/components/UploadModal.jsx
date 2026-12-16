@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, UploadCloud, File as FileIcon, CheckCircle, AlertCircle } from 'lucide-react';
+import { X, UploadCloud, File as FileIcon, AlertCircle } from 'lucide-react';
 
 const UploadModal = ({ isOpen, onClose, onUpload }) => {
   const [dragActive, setDragActive] = useState(false);
@@ -49,7 +49,6 @@ const UploadModal = ({ isOpen, onClose, onUpload }) => {
   const handleSubmit = () => {
     if (file) {
       onUpload(file);
-      setFile(null);
     }
   };
 

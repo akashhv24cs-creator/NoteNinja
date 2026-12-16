@@ -1,4 +1,4 @@
-import React from 'react';
+import { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 
@@ -6,12 +6,12 @@ import { Toaster } from 'react-hot-toast';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
-import Dashboard from './pages/Dashboard';
-import Notes from './pages/Notes';
-import Files from './pages/Files';
-import ExploreNotes from './pages/ExploreNotes';
-import UploadNote from './pages/UploadNote';
-import NoteDetails from './pages/NoteDetails';
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Notes = lazy(() => import('./pages/Notes'));
+const Files = lazy(() => import('./pages/Files'));
+const ExploreNotes = lazy(() => import('./pages/ExploreNotes'));
+const UploadNote = lazy(() => import('./pages/UploadNote'));
+const NoteDetails = lazy(() => import('./pages/NoteDetails'));
 
 // Components
 import ProtectedRoute from './components/ProtectedRoute';
@@ -38,6 +38,7 @@ function App() {
           }}
         />
         
+        <Suspense fallback={<div role="status" className="p-8">Loading…</div>}>
         <Routes>
           {/* Public Routes */}
           <Route path="/" element={<Landing />} />
@@ -97,6 +98,7 @@ function App() {
           {/* Fallback Route */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </div>
     </Router>
   );

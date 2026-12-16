@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, Plus, BookOpen, Filter } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import NoteCard from '../components/NoteCard';
@@ -18,29 +17,34 @@ const Notes = () => {
 
   const categories = ['All', 'General', 'Study', 'Personal', 'Work', 'Ideas'];
 
-  useEffect(() => {
-    // Implement debounce for search
-    const timer = setTimeout(() => {
-      fetchNotes();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory]);
-
-  const fetchNotes = async () => {
+  const active = useRef(null);
+  const fetchNotes = useCallback(async () => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
     try {
       let url = '/notes?';
       if (searchQuery) url += `search=${encodeURIComponent(searchQuery)}&`;
       if (selectedCategory !== 'All') url += `category=${encodeURIComponent(selectedCategory)}&`;
       
-      const res = await api.get(url);
-      setNotes(res.data.notes);
-    } catch (error) {
-      toast.error('Failed to load notes');
+      const res = await api.get(url, { signal });
+      if (!signal.aborted) setNotes(res.data.notes);
+    } catch {
+      if (!signal.aborted) toast.error('Failed to load notes');
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
-  };
+  }, [searchQuery, selectedCategory]);
+
+  useEffect(() => {
+    const timer = setTimeout(fetchNotes, 300);
+    return () => {
+      clearTimeout(timer);
+      active.current?.abort();
+    };
+  }, [fetchNotes]);
 
   const handleSaveNote = async (noteData) => {
     try {
@@ -65,7 +69,7 @@ const Notes = () => {
       await api.delete(`/notes/${id}`);
       toast.success('Note deleted!');
       fetchNotes();
-    } catch (error) {
+    } catch {
       toast.error('Failed to delete note');
     }
   };
@@ -84,7 +88,7 @@ const Notes = () => {
     <div className="min-h-screen bg-[#0b0f19] text-white flex">
       <Sidebar />
       
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10">
         <div className="max-w-7xl mx-auto space-y-8">
           
           <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -180,7 +184,7 @@ const Notes = () => {
       </main>
 
       <NoteModal 
-        isOpen={isModalOpen} 
+        key={String(isModalOpen)} isOpen={isModalOpen}
         onClose={() => { setIsModalOpen(false); setEditingNote(null); }} 
         onSave={handleSaveNote}
         initialData={editingNote}

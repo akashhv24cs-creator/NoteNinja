@@ -1,27 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Save, Tag } from 'lucide-react';
 
 const NoteModal = ({ isOpen, onClose, onSave, initialData = null }) => {
   const [formData, setFormData] = useState({
-    title: '',
-    content: '',
-    category: 'General',
-    tags: ''
+    title: initialData?.title || '',
+    content: initialData?.content || '',
+    category: initialData?.category || 'General',
+    tags: initialData?.tags?.join(', ') || ''
   });
-
-  useEffect(() => {
-    if (initialData) {
-      setFormData({
-        title: initialData.title || '',
-        content: initialData.content || '',
-        category: initialData.category || 'General',
-        tags: initialData.tags ? initialData.tags.join(', ') : ''
-      });
-    } else {
-      setFormData({ title: '', content: '', category: 'General', tags: '' });
-    }
-  }, [initialData, isOpen]);
 
   const handleSubmit = (e) => {
     e.preventDefault();

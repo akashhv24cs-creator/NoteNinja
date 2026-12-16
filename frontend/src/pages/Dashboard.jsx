@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { Plus, UploadCloud, BookOpen, FileText, ArrowRight, Activity } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import NoteCard from '../components/NoteCard';
@@ -9,46 +8,52 @@ import NoteModal from '../components/NoteModal';
 import UploadModal from '../components/UploadModal';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 import toast from 'react-hot-toast';
-import api from '../services/api';
+import api, { readUser } from '../services/api';
 
 const Dashboard = () => {
   const [notes, setNotes] = useState([]);
   const [files, setFiles] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [editingNote, setEditingNote] = useState(null);
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = readUser();
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
-
-  const fetchDashboardData = async () => {
-    setIsLoading(true);
+  const fetchDashboardData = async (signal) => {
     try {
       const [notesRes, filesRes] = await Promise.all([
-        api.get('/notes'),
-        api.get('/files')
+        api.get('/notes', { signal }),
+        api.get('/files', { signal })
       ]);
       // Just take the first 3 for dashboard
       setNotes(notesRes.data.notes.slice(0, 3));
       setFiles(filesRes.data.files.slice(0, 3));
-    } catch (error) {
-      toast.error('Failed to load dashboard data');
+    } catch {
+      if (!signal?.aborted) toast.error('Failed to load dashboard data');
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   };
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => fetchDashboardData(controller.signal), 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
+
   const handleSaveNote = async (noteData) => {
     try {
-      await api.post('/notes', noteData);
-      toast.success('Note created successfully!');
+      if (editingNote) await api.put(`/notes/${editingNote._id}`, noteData);
+      else await api.post('/notes', noteData);
+      toast.success(editingNote ? 'Note updated!' : 'Note created successfully!');
       setIsNoteModalOpen(false);
       fetchDashboardData();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to create note');
+      toast.error(error.response?.data?.message || 'Failed to save note');
     }
   };
 
@@ -58,7 +63,7 @@ const Dashboard = () => {
       await api.delete(`/notes/${id}`);
       toast.success('Note deleted!');
       fetchDashboardData();
-    } catch (error) {
+    } catch {
       toast.error('Failed to delete note');
     }
   };
@@ -84,7 +89,7 @@ const Dashboard = () => {
       await api.delete(`/files/${id}`);
       toast.success('File deleted!');
       fetchDashboardData();
-    } catch (error) {
+    } catch {
       toast.error('Failed to delete file');
     }
   };
@@ -99,7 +104,8 @@ const Dashboard = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
-    } catch (error) {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
       toast.error('Failed to download file');
     }
   };
@@ -108,7 +114,7 @@ const Dashboard = () => {
     <div className="min-h-screen bg-[#0b0f19] text-white flex">
       <Sidebar />
       
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10 transition-all duration-300">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10 transition-all duration-300">
         <div className="max-w-6xl mx-auto space-y-10">
           
           {/* Header */}
@@ -126,7 +132,7 @@ const Dashboard = () => {
                 Upload
               </button>
               <button 
-                onClick={() => setIsNoteModalOpen(true)}
+                onClick={() => { setEditingNote(null); setIsNoteModalOpen(true); }}
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-white font-medium hover:opacity-90 shadow-lg shadow-purple-600/25 flex items-center gap-2"
               >
                 <Plus className="w-5 h-5" />
@@ -173,7 +179,7 @@ const Dashboard = () => {
                   <NoteCard 
                     key={note._id} 
                     note={note} 
-                    onEdit={() => {}} // Usually you'd open modal with this data, handled fully in Notes.jsx
+                    onEdit={(note) => { setEditingNote(note); setIsNoteModalOpen(true); }}
                     onDelete={handleDeleteNote} 
                   />
                 ))
@@ -230,13 +236,13 @@ const Dashboard = () => {
         </div>
       </main>
 
-      <NoteModal 
-        isOpen={isNoteModalOpen} 
+      <NoteModal initialData={editingNote}
+        key={String(isNoteModalOpen)} isOpen={isNoteModalOpen}
         onClose={() => setIsNoteModalOpen(false)} 
         onSave={handleSaveNote} 
       />
       <UploadModal 
-        isOpen={isUploadModalOpen} 
+        key={isUploadModalOpen ? "upload-open" : "upload-closed"} isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)} 
         onUpload={handleUploadFile} 
       />

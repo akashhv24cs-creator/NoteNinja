@@ -1,3 +1,4 @@
+const escapeSearch = require('../services/search');
 const Note = require('../models/Note');
 
 // @desc    Get all notes for logged in user (with optional filtering & search)
@@ -9,8 +10,9 @@ exports.getNotes = async (req, res) => {
 
     if (search) {
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { content: { $regex: search, $options: 'i' } }
+        { title: { $regex: escapeSearch(search), $options: 'i' } },
+        { content: { $regex: escapeSearch(search), $options: 'i' } },
+        { tags: { $regex: escapeSearch(search), $options: 'i' } }
       ];
     }
 
@@ -51,7 +53,7 @@ exports.createNote = async (req, res) => {
   try {
     const { title, content, category, tags } = req.body;
 
-    if (!title || !content) {
+    if (![title, content].every(v => typeof v === 'string' && v.trim())) {
       return res.status(400).json({ success: false, message: 'Title and content are required' });
     }
 
@@ -80,6 +82,9 @@ exports.createNote = async (req, res) => {
 exports.updateNote = async (req, res) => {
   try {
     const { title, content, category, tags } = req.body;
+    if ([title, content].some(v => v !== undefined && (typeof v !== 'string' || !v.trim()))) {
+      return res.status(400).json({ success: false, message: 'Title and content cannot be blank' });
+    }
     let note = await Note.findOne({ _id: req.params.id, userId: req.user.id });
 
     if (!note) {
@@ -94,7 +99,7 @@ exports.updateNote = async (req, res) => {
     note = await Note.findByIdAndUpdate(
       req.params.id,
       { title, content, category: category || note.category, tags: parsedTags || note.tags },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
 
     res.status(200).json({ success: true, note });

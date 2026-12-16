@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Upload, X, Loader2, Book, Tag, Hash, Building2, Map, Type } from 'lucide-react';
+import { Upload, Loader2, Book, Tag, Hash, Building2, Type } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../services/api';
@@ -45,6 +45,9 @@ const UploadNote = () => {
       return;
     }
     
+    if (file.size > 50 * 1024 * 1024) {
+      return toast.error('Please select a PDF smaller than 50 MB');
+    }
     if (file.type !== 'application/pdf') {
       toast.error('Only PDF files are allowed');
       return;
@@ -88,7 +91,7 @@ const UploadNote = () => {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10 transition-all">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10 transition-all">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

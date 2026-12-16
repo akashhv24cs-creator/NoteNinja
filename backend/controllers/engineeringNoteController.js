@@ -1,3 +1,4 @@
+const escapeSearch = require('../services/search');
 const mongoose = require('mongoose');
 const File = require('../models/File');
 const { Readable } = require('stream');
@@ -12,6 +13,14 @@ exports.uploadEngineeringNote = async (req, res) => {
 
     const { title, description, branch, semester, subject, moduleNumber, tags } = req.body;
     
+    if (req.file.mimetype !== 'application/pdf' || req.file.buffer.toString('ascii', 0, 5) !== '%PDF-') {
+      return res.status(400).json({ success: false, message: 'Upload a valid PDF' });
+    }
+    if (![title, branch, subject].every(v => typeof v === 'string' && v.trim()) ||
+        !/^[1-8]$/.test(semester) || (moduleNumber && !/^(10|[1-9])$/.test(moduleNumber))) {
+      return res.status(400).json({ success: false, message: 'Check the required fields, semester and module' });
+    }
+
     let parsedTags = [];
     if (tags) {
         try {
@@ -64,6 +73,7 @@ exports.uploadEngineeringNote = async (req, res) => {
           file: fileDoc
         });
       } catch (err) {
+        await bucket.delete(uploadStream.id).catch(console.error);
         console.error('File Model Save Error:', err);
         res.status(500).json({ success: false, message: 'Error saving note metadata' });
       }
@@ -89,9 +99,10 @@ exports.getEngineeringNotes = async (req, res) => {
     }
 
     // Filters
-    if (branch) query.branch = { $regex: new RegExp(`^${branch}$`, 'i') };
+    if (branch) query.branch = { $regex: new RegExp(`^${escapeSearch(branch)}$`, 'i') };
+    if (semester && !/^[1-8]$/.test(semester)) return res.status(400).json({ success: false, message: 'Invalid semester' });
     if (semester) query.semester = Number(semester);
-    if (subject) query.subject = { $regex: new RegExp(subject, 'i') };
+    if (subject) query.subject = { $regex: new RegExp(escapeSearch(subject), 'i') };
 
     let sortOption = { uploadDate: -1 }; // default recently uploaded
     if (sort === 'downloads') {
@@ -103,7 +114,7 @@ exports.getEngineeringNotes = async (req, res) => {
 
     const notes = await File.find(query, q ? { score: { $meta: "textScore" } } : {})
                             .sort(sortOption)
-                            .populate('userId', 'name email');
+                            .populate('userId', 'username');
 
     res.status(200).json({
       success: true,
@@ -120,14 +131,14 @@ exports.getEngineeringNotes = async (req, res) => {
 // @route   GET /api/engineering-notes/:id
 exports.getEngineeringNote = async (req, res) => {
   try {
-    const note = await File.findById(req.params.id).populate('userId', 'name email');
+    const note = await File.findOne({ _id: req.params.id, title: { $exists: true } }).populate('userId', 'username');
     if (!note) {
       return res.status(404).json({ success: false, message: 'Note not found' });
     }
 
     // Increment view count
-    note.views += 1;
-    await note.save();
+    await File.updateOne({ _id: note._id }, { $inc: { views: 1 } });
+    note.views = (note.views || 0) + 1;
 
     res.status(200).json({ success: true, note });
   } catch (error) {
@@ -140,14 +151,14 @@ exports.getEngineeringNote = async (req, res) => {
 // @route   GET /api/engineering-notes/download/:id
 exports.downloadEngineeringNote = async (req, res) => {
   try {
-    const note = await File.findById(req.params.id);
+    const note = await File.findOne({ _id: req.params.id, title: { $exists: true } });
     if (!note) {
       return res.status(404).json({ success: false, message: 'Note not found' });
     }
 
     // Increment downloads count
-    note.downloads += 1;
-    await note.save();
+    await File.updateOne({ _id: note._id }, { $inc: { downloads: 1 } });
+    note.downloads = (note.downloads || 0) + 1;
 
     const db = mongoose.connection.db;
     const bucket = new mongoose.mongo.GridFSBucket(db, {
@@ -155,13 +166,15 @@ exports.downloadEngineeringNote = async (req, res) => {
     });
 
     res.set('Content-Type', note.fileType);
-    res.set('Content-Disposition', `inline; filename="${note.originalName}"`);
+    res.attachment(note.originalName);
 
     const downloadStream = bucket.openDownloadStream(new mongoose.Types.ObjectId(note.fileId));
 
     downloadStream.on('error', (error) => {
       console.error('GridFS Download Stream Error:', error);
-      res.status(404).json({ success: false, message: 'Error streaming PDF' });
+      if (res.headersSent) return res.destroy();
+      res.removeHeader('Content-Disposition');
+      res.type('json').status(404).json({ success: false, message: 'Error streaming PDF' });
     });
 
     downloadStream.pipe(res);
@@ -175,7 +188,7 @@ exports.downloadEngineeringNote = async (req, res) => {
 // @route   DELETE /api/engineering-notes/:id
 exports.deleteEngineeringNote = async (req, res) => {
   try {
-    const note = await File.findOne({ _id: req.params.id });
+    const note = await File.findOne({ _id: req.params.id, title: { $exists: true } });
     if (!note) {
       return res.status(404).json({ success: false, message: 'Note not found' });
     }

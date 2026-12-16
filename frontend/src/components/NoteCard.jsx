@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion } from 'framer-motion';
 import { Edit2, Trash2, Tag, Calendar, Folder } from 'lucide-react';
 
@@ -35,7 +34,7 @@ const NoteCard = ({ note, onEdit, onDelete }) => {
             <Folder className="w-3.5 h-3.5" />
             {note.category}
           </span>
-          <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center gap-1.5 md:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 transition-opacity">
             <button 
               onClick={() => onEdit(note)} 
               title="Edit Note"

@@ -1,7 +1,5 @@
-import React from 'react';
 import { motion } from 'framer-motion';
 import { FileText, Download, Trash2, Calendar, HardDrive, Image as ImageIcon, FileArchive, FileCode2 } from 'lucide-react';
-import api from '../services/api';
 
 const FileCard = ({ file, onDelete, onDownload }) => {
   const formatDate = (dateString) => {
@@ -39,7 +37,7 @@ const FileCard = ({ file, onDelete, onDownload }) => {
         <div className="w-14 h-14 rounded-2xl bg-white/5 flex items-center justify-center border border-white/10 group-hover:bg-white/10 transition-colors">
           {getFileIcon(file.fileType)}
         </div>
-        <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1.5 md:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 transition-opacity">
           <button 
             onClick={() => onDownload(file)} 
             title="Download File"

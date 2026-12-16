@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { LayoutDashboard, BookOpen, FolderOpen, LogOut, ChevronLeft, ChevronRight, HardDrive, Search, UploadCloud } from 'lucide-react';
-import api from '../services/api';
+import api, { readUser } from '../services/api';
 import ThemeToggle from './ThemeToggle';
 import NoteNinjaLogo from './NoteNinjaLogo';
 
@@ -11,22 +11,27 @@ const Sidebar = () => {
   const [storageStats, setStorageStats] = useState(0); // in bytes
   const location = useLocation();
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const user = readUser();
 
   useEffect(() => {
-    fetchStorageStats();
-  }, []);
-
-  const fetchStorageStats = async () => {
-    try {
-      const res = await api.get('/files');
-      if (res.data && res.data.totalStorageBytes !== undefined) {
-        setStorageStats(res.data.totalStorageBytes);
+    let controller;
+    const fetchStorageStats = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const res = await api.get('/files', { signal: controller.signal });
+        setStorageStats(res.data.totalStorageBytes ?? 0);
+      } catch (error) {
+        if (error.code !== 'ERR_CANCELED' && error.response?.status !== 401) console.error('Storage unavailable', error);
       }
-    } catch (error) {
-      console.error('Error fetching storage stats:', error);
-    }
-  };
+    };
+    fetchStorageStats();
+    window.addEventListener('storage-change', fetchStorageStats);
+    return () => {
+      controller.abort();
+      window.removeEventListener('storage-change', fetchStorageStats);
+    };
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('token');
@@ -54,7 +59,18 @@ const Sidebar = () => {
   ];
 
   return (
-    <motion.aside 
+    <>
+    <nav aria-label="Mobile navigation" className="fixed bottom-0 inset-x-0 z-40 flex items-center justify-around bg-gray-950 text-white py-3 md:hidden">
+      {menuItems.map(({ icon: Icon, label, path }) => (
+        <Link key={path} to={path} aria-label={label} aria-current={location.pathname === path ? 'page' : undefined}
+          className={location.pathname === path ? 'p-2 text-purple-400' : 'p-2'}>
+          <Icon size={20} />
+        </Link>
+      ))}
+      <ThemeToggle />
+      <button onClick={handleLogout} aria-label="Log out" className="p-2"><LogOut size={20} /></button>
+    </nav>
+    <motion.aside
       initial={false}
       animate={{ width: isCollapsed ? '80px' : '280px' }}
       transition={{ duration: 0.3, cubicBezier: [0.4, 0, 0.2, 1] }}
@@ -159,6 +175,7 @@ const Sidebar = () => {
         </div>
       </div>
     </motion.aside>
+    </>
   );
 };
 

@@ -1,20 +1,10 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Mail, Lock, ArrowRight, Loader2, BookOpen, Sparkles, GraduationCap, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../services/api';
 import NoteNinjaLogo from '../components/NoteNinjaLogo';
-
-/* Floating particle background */
-const Particle = ({ style }) => (
-  <motion.div
-    className="absolute rounded-full pointer-events-none"
-    style={style}
-    animate={{ y: [0, -30, 0], opacity: [0.3, 0.8, 0.3] }}
-    transition={{ duration: 4 + Math.random() * 4, repeat: Infinity, ease: 'easeInOut', delay: Math.random() * 3 }}
-  />
-);
 
 const floatingIcons = [
   { icon: BookOpen,      top: '12%', left: '8%',  size: 32, delay: 0   },

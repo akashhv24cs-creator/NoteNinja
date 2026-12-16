@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, UploadCloud, FolderOpen } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import FileCard from '../components/FileCard';
@@ -14,27 +13,33 @@ const Files = () => {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchFiles();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  const fetchFiles = async () => {
+  const active = useRef(null);
+  const fetchFiles = useCallback(async () => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
     try {
       let url = '/files?';
       if (searchQuery) url += `search=${encodeURIComponent(searchQuery)}&`;
       
-      const res = await api.get(url);
-      setFiles(res.data.files);
-    } catch (error) {
-      toast.error('Failed to load files');
+      const res = await api.get(url, { signal });
+      if (!signal.aborted) setFiles(res.data.files);
+    } catch {
+      if (!signal.aborted) toast.error('Failed to load files');
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
-  };
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(fetchFiles, 300);
+    return () => {
+      clearTimeout(timer);
+      active.current?.abort();
+    };
+  }, [fetchFiles]);
 
   const handleUploadFile = async (file) => {
     const formData = new FormData();
@@ -57,7 +62,7 @@ const Files = () => {
       await api.delete(`/files/${id}`);
       toast.success('File deleted!');
       fetchFiles();
-    } catch (error) {
+    } catch {
       toast.error('Failed to delete file');
     }
   };
@@ -72,7 +77,8 @@ const Files = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
-    } catch (error) {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
       toast.error('Failed to download file');
     }
   };
@@ -81,7 +87,7 @@ const Files = () => {
     <div className="min-h-screen bg-[#0b0f19] text-white flex">
       <Sidebar />
       
-      <main className="flex-1 md:ml-[280px] p-6 lg:p-10">
+      <main className="min-w-0 flex-1 max-md:pb-28 md:ml-[280px] p-6 lg:p-10">
         <div className="max-w-7xl mx-auto space-y-8">
           
           <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -159,7 +165,7 @@ const Files = () => {
       </main>
 
       <UploadModal 
-        isOpen={isUploadModalOpen} 
+        key={String(isUploadModalOpen)} isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)} 
         onUpload={handleUploadFile} 
       />
