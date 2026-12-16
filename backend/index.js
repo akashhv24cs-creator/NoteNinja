@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const connectDB = require('./services/db');
+const { connectDB, one } = require('./services/db');
 
 const authRoutes = require('./routes/authRoutes');
 const noteRoutes = require('./routes/noteRoutes');
@@ -18,6 +18,11 @@ app.use(express.urlencoded({ extended: true }));
 // Welcome route
 app.get('/', (req, res) => {
   res.json({ success: true, message: 'Welcome to NoteNinja Premium API' });
+});
+
+app.get("/health", async (req, res) => {
+  await one("SELECT 1");
+  res.json({ success: true });
 });
 
 // Mount Routes
@@ -44,7 +49,7 @@ if (require.main === module) {
   connectDB().then(() => {
     app.listen(port, () => console.log(`Server running on port ${port}`));
   }).catch(error => {
-    console.error('MongoDB startup failed:', error.message);
+    console.error('PostgreSQL startup failed:', error.message);
     process.exit(1);
   });
 }

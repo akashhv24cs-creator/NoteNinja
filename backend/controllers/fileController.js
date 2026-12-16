@@ -1,145 +1,50 @@
-const escapeSearch = require('../services/search');
-const mongoose = require('mongoose');
-const File = require('../models/File');
-const { Readable } = require('stream');
+const db = require('../services/db');
 
-// @desc    Upload PDF/Document file to GridFS
-// @route   POST /api/files/upload
-exports.uploadFile = async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: 'Please upload a file' });
-    }
+const columns = 'f._id,f."fileId",f."userId",f.metadata,f."uploadDate",f.views,f.downloads';
+function present({ metadata, username, ...row }) {
+  if (username) row.userId = { _id: row.userId, username };
+  return { ...metadata, ...row };
+}
 
-    const db = mongoose.connection.db;
-    const bucket = new mongoose.mongo.GridFSBucket(db, {
-      bucketName: 'uploads'
-    });
+async function store(req, res, details) {
+  const file = req.file;
+  if (!file) return res.status(400).json({ success: false, message: 'Select a file' });
+  const metadata = { filename: file.originalname, originalName: file.originalname,
+    fileType: file.mimetype, fileSize: file.size, ...details };
+  const row = await db.one(`INSERT INTO files AS f (_id,"fileId","userId",metadata,shared,body)
+    VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${columns}`,
+    [db.id(), db.id(), req.user.id, JSON.stringify(metadata), Boolean(details), file.buffer]);
+  res.status(201).json({ success: true, file: present(row) });
+}
 
-    const uploadStream = bucket.openUploadStream(req.file.originalname, {
-      contentType: req.file.mimetype,
-      metadata: { userId: req.user.id }
-    });
+exports.uploadFile = (req, res) => store(req, res);
+exports.uploadShared = store;
+exports.columns = columns;
+exports.present = present;
 
-    const readablePhotoStream = Readable.from(req.file.buffer);
-    readablePhotoStream.pipe(uploadStream);
-
-    uploadStream.on('error', (error) => {
-      console.error('GridFS Upload Error:', error);
-      return res.status(500).json({ success: false, message: 'Error storing file in GridFS' });
-    });
-
-    uploadStream.on('finish', async () => {
-      try {
-        // Save metadata to File collection
-        const fileDoc = await File.create({
-          filename: req.file.originalname,
-          originalName: req.file.originalname,
-          fileId: uploadStream.id,
-          userId: req.user.id,
-          fileType: req.file.mimetype,
-          fileSize: req.file.size
-        });
-
-        res.status(201).json({
-          success: true,
-          message: 'File uploaded successfully',
-          file: fileDoc
-        });
-      } catch (err) {
-        await bucket.delete(uploadStream.id).catch(console.error);
-        console.error('File Model Save Error:', err);
-        res.status(500).json({ success: false, message: 'Error saving file metadata' });
-      }
-    });
-
-  } catch (error) {
-    console.error('Upload Controller Error:', error);
-    res.status(500).json({ success: false, message: 'Server error during upload' });
-  }
-};
-
-// @desc    Get all files for logged in user (with optional search & storage stats)
-// @route   GET /api/files
 exports.getFiles = async (req, res) => {
-  try {
-    const { search } = req.query;
-    let query = { userId: req.user.id };
-
-    if (search) {
-      query.originalName = { $regex: escapeSearch(search), $options: 'i' };
-    }
-
-    const files = await File.find(query).sort({ uploadDate: -1 });
-
-    // Calculate total storage used
-    const totalStorageBytes = files.reduce((acc, file) => acc + file.fileSize, 0);
-
-    res.status(200).json({
-      success: true,
-      count: files.length,
-      totalStorageBytes,
-      files
-    });
-  } catch (error) {
-    console.error('Get Files Error:', error);
-    res.status(500).json({ success: false, message: 'Server error fetching files' });
-  }
+  const rows = await db.rows(`SELECT ${columns} FROM files f WHERE f."userId"=$1
+    AND strpos(lower(metadata->>'originalName'),lower($2))>0 ORDER BY f."uploadDate" DESC`,
+    [req.user.id, req.query.search || '']);
+  const files = rows.map(present);
+  res.json({ success: true, count: files.length, files,
+    totalStorageBytes: files.reduce((sum, f) => sum + f.fileSize, 0) });
 };
 
-// @desc    Download / Preview file from GridFS
-// @route   GET /api/files/download/:fileId
-exports.downloadFile = async (req, res) => {
-  try {
-    const fileDoc = await File.findOne({ fileId: req.params.fileId, userId: req.user.id });
-    if (!fileDoc) {
-      return res.status(404).json({ success: false, message: 'File not found or unauthorized' });
-    }
+function download(res, row) {
+  if (!row) return res.status(404).json({ success: false, message: 'File not found' });
+  res.attachment(row.metadata.originalName).type('application/octet-stream').send(Buffer.from(row.body));
+}
 
-    const db = mongoose.connection.db;
-    const bucket = new mongoose.mongo.GridFSBucket(db, {
-      bucketName: 'uploads'
-    });
+exports.downloadFile = async (req, res) => download(res, await db.one(
+  'SELECT metadata,body FROM files WHERE "fileId"=$1 AND "userId"=$2', [req.params.fileId, req.user.id]));
 
-    res.set('Content-Type', fileDoc.fileType);
-    res.attachment(fileDoc.originalName);
+exports.downloadShared = async (req, res) => download(res, await db.one(
+  'UPDATE files SET downloads=downloads+1 WHERE _id=$1 AND shared RETURNING metadata,body', [req.params.id]));
 
-    const downloadStream = bucket.openDownloadStream(new mongoose.Types.ObjectId(req.params.fileId));
-
-    downloadStream.on('error', (error) => {
-      console.error('GridFS Download Stream Error:', error);
-      if (res.headersSent) return res.destroy();
-      res.removeHeader('Content-Disposition');
-      res.type('json').status(404).json({ success: false, message: 'Error streaming file' });
-    });
-
-    downloadStream.pipe(res);
-  } catch (error) {
-    console.error('Download Controller Error:', error);
-    res.status(500).json({ success: false, message: 'Server error during download' });
-  }
-};
-
-// @desc    Delete file from GridFS and File collection
-// @route   DELETE /api/files/:fileId
 exports.deleteFile = async (req, res) => {
-  try {
-    const fileDoc = await File.findOne({ fileId: req.params.fileId, userId: req.user.id });
-    if (!fileDoc) {
-      return res.status(404).json({ success: false, message: 'File not found or unauthorized' });
-    }
-
-    const db = mongoose.connection.db;
-    const bucket = new mongoose.mongo.GridFSBucket(db, {
-      bucketName: 'uploads'
-    });
-
-    await bucket.delete(fileDoc.fileId);
-    await File.deleteOne({ _id: fileDoc._id });
-
-    res.status(200).json({ success: true, message: 'File deleted successfully' });
-  } catch (error) {
-    console.error('Delete File Controller Error:', error);
-    res.status(500).json({ success: false, message: 'Server error deleting file' });
-  }
+  const row = await db.one('DELETE FROM files WHERE "fileId"=$1 AND "userId"=$2 RETURNING _id',
+    [req.params.fileId, req.user.id]);
+  if (!row) return res.status(404).json({ success: false, message: 'File not found' });
+  res.json({ success: true });
 };

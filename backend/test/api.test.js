@@ -1,22 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mongoose = require('mongoose');
+const db = require('../services/db');
 const app = require('../index');
 const { once } = require('node:events');
-const { randomUUID } = require('node:crypto');
+
 
 test('accounts, personal notes, private files and shared PDFs', async t => {
-  // Explicit loopback connection and a unique disposable database, independent of .env.
-  const database = 'noteninja_test_' + randomUUID();
-  await mongoose.connect('mongodb://127.0.0.1:27017/' + database, { serverSelectionTimeoutMS: 4000 });
+  await db.connectDB({ test: true });
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
     server.close();
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
+    await db.close();
   });
   await once(server, 'listening');
-  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
   async function request(method, path, status, token, body) {
     const headers = {};
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -32,6 +28,8 @@ test('accounts, personal notes, private files and shared PDFs', async t => {
   const account = { username: 'first', email: 'first+notes@example.travel', password: 'sample123' };
   await request('POST', '/auth/signup', 400, null, { ...account, password: 'abc' });
   const { token } = await request('POST', '/auth/signup', 201, null, account);
+  await request("GET", "/auth/me", 200, token);
+  await request("POST", "/auth/signup", 409, null, account);
   const second = await request('POST', '/auth/signup', 201, null,
     { ...account, username: 'second', email: 'second@example.org' });
   await request('POST', '/auth/login', 200, null, { ...account, email: account.email.toUpperCase() });
@@ -46,6 +44,8 @@ test('accounts, personal notes, private files and shared PDFs', async t => {
   const contents = '%PDF-1.4\n%%EOF';
   form.append('file', new Blob([contents], { type: 'application/pdf' }), 'course.pdf');
   const { file } = await request('POST', '/files/upload', 201, token, form);
+  await request("GET", "/files/download/" + file.fileId, 404, second.token);
+  assert.equal((await request("GET", "/files", 200, token)).totalStorageBytes, contents.length);
   assert.equal(await request('GET', '/files/download/' + file.fileId, 200, token), contents);
   await request('GET', '/engineering-notes/' + file._id, 404, second.token);
   await request('GET', '/engineering-notes/download/' + file._id, 404, second.token);

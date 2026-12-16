@@ -1,5 +1,5 @@
 const secret = require('../services/secret');
-const User = require('../models/User');
+const db = require('../services/db');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
@@ -15,26 +15,18 @@ exports.signup = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Enter a valid email, a username of at least 3 characters and a password of at least 6 characters' });
     }
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ $or: [{ email }, { username }] });
-    if (existingUser) {
-      return res.status(400).json({ success: false, message: 'Username or email already exists' });
-    }
-
     // Hash password
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Create user
-    const user = await User.create({
-      username,
-      email,
-      password: hashedPassword
-    });
+    const user = await db.one(`INSERT INTO users (_id,username,email,password)
+      VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING _id,username,email,"createdAt"`,
+      [db.id(), username, email, hashedPassword]);
+    if (!user) return res.status(409).json({ success: false, message: 'Username or email already exists' });
 
     // Generate JWT token
     const token = jwt.sign(
-      { id: user._id, username: user.username, email: user.email },
+      { storage: 'postgres', id: user._id, username: user.username, email: user.email },
       secret,
       { expiresIn: '7d' }
     );
@@ -67,7 +59,7 @@ exports.login = async (req, res) => {
     }
 
     // Check for user
-    const user = await User.findOne({ email });
+    const user = await db.one('SELECT * FROM users WHERE email=$1', [email]);
     if (!user) {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
@@ -80,7 +72,7 @@ exports.login = async (req, res) => {
 
     // Generate token
     const token = jwt.sign(
-      { id: user._id, username: user.username, email: user.email },
+      { storage: 'postgres', id: user._id, username: user.username, email: user.email },
       secret,
       { expiresIn: '7d' }
     );
@@ -105,7 +97,7 @@ exports.login = async (req, res) => {
 // @route   GET /api/auth/me
 exports.getMe = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select('-password');
+    const user = await db.one('SELECT _id,username,email,"createdAt" FROM users WHERE _id=$1', [req.user.id]);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }

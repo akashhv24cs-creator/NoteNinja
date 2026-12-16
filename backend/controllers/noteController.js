@@ -1,126 +1,41 @@
-const escapeSearch = require('../services/search');
-const Note = require('../models/Note');
+const db = require('../services/db');
 
-// @desc    Get all notes for logged in user (with optional filtering & search)
-// @route   GET /api/notes
 exports.getNotes = async (req, res) => {
-  try {
-    const { search, category, tag } = req.query;
-    let query = { userId: req.user.id };
-
-    if (search) {
-      query.$or = [
-        { title: { $regex: escapeSearch(search), $options: 'i' } },
-        { content: { $regex: escapeSearch(search), $options: 'i' } },
-        { tags: { $regex: escapeSearch(search), $options: 'i' } }
-      ];
-    }
-
-    if (category && category !== 'All') {
-      query.category = category;
-    }
-
-    if (tag) {
-      query.tags = tag;
-    }
-
-    const notes = await Note.find(query).sort({ createdAt: -1 });
-    res.status(200).json({ success: true, count: notes.length, notes });
-  } catch (error) {
-    console.error('Get Notes Error:', error);
-    res.status(500).json({ success: false, message: 'Server error fetching notes' });
-  }
+  const { search = '', category = '', tag = '' } = req.query;
+  const notes = await db.rows(`SELECT * FROM notes WHERE "userId"=$1
+    AND strpos(lower(concat_ws(' ',title,content,tags::text)),lower($2)) > 0
+    AND ($3='' OR category=$3) AND ($4='' OR tags ? $4)
+    ORDER BY "createdAt" DESC`, [req.user.id, search, category === 'All' ? '' : category, tag]);
+  res.json({ success: true, count: notes.length, notes });
 };
 
-// @desc    Get single note
-// @route   GET /api/notes/:id
-exports.getNote = async (req, res) => {
-  try {
-    const note = await Note.findOne({ _id: req.params.id, userId: req.user.id });
-    if (!note) {
-      return res.status(404).json({ success: false, message: 'Note not found' });
-    }
-    res.status(200).json({ success: true, note });
-  } catch (error) {
-    console.error('Get Note Error:', error);
-    res.status(500).json({ success: false, message: 'Server error fetching note' });
+function reply(res, note) {
+  if (!note) return res.status(404).json({ success: false, message: 'Note not found' });
+  res.json({ success: true, note });
+}
+
+exports.getNote = async (req, res) => reply(res, await db.one(
+  'SELECT * FROM notes WHERE _id=$1 AND "userId"=$2', [req.params.id, req.user.id]));
+
+exports.deleteNote = async (req, res) => reply(res, await db.one(
+  'DELETE FROM notes WHERE _id=$1 AND "userId"=$2 RETURNING _id', [req.params.id, req.user.id]));
+
+async function save(req, res) {
+  const { title, content, category, tags } = req.body || {};
+  const editing = Boolean(req.params.id);
+  if ([title, content].some(v => !(editing && v === undefined) && (typeof v !== 'string' || !v.trim()))) {
+    return res.status(400).json({ success: false, message: 'Title and content are required' });
   }
-};
-
-// @desc    Create new note
-// @route   POST /api/notes
-exports.createNote = async (req, res) => {
-  try {
-    const { title, content, category, tags } = req.body;
-
-    if (![title, content].every(v => typeof v === 'string' && v.trim())) {
-      return res.status(400).json({ success: false, message: 'Title and content are required' });
-    }
-
-    let parsedTags = tags;
-    if (typeof tags === 'string') {
-      parsedTags = tags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0);
-    }
-
-    const note = await Note.create({
-      title,
-      content,
-      category: category || 'General',
-      tags: parsedTags || [],
-      userId: req.user.id
-    });
-
-    res.status(201).json({ success: true, note });
-  } catch (error) {
-    console.error('Create Note Error:', error);
-    res.status(500).json({ success: false, message: 'Server error creating note' });
-  }
-};
-
-// @desc    Update note
-// @route   PUT /api/notes/:id
-exports.updateNote = async (req, res) => {
-  try {
-    const { title, content, category, tags } = req.body;
-    if ([title, content].some(v => v !== undefined && (typeof v !== 'string' || !v.trim()))) {
-      return res.status(400).json({ success: false, message: 'Title and content cannot be blank' });
-    }
-    let note = await Note.findOne({ _id: req.params.id, userId: req.user.id });
-
-    if (!note) {
-      return res.status(404).json({ success: false, message: 'Note not found' });
-    }
-
-    let parsedTags = tags;
-    if (typeof tags === 'string') {
-      parsedTags = tags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0);
-    }
-
-    note = await Note.findByIdAndUpdate(
-      req.params.id,
-      { title, content, category: category || note.category, tags: parsedTags || note.tags },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    res.status(200).json({ success: true, note });
-  } catch (error) {
-    console.error('Update Note Error:', error);
-    res.status(500).json({ success: false, message: 'Server error updating note' });
-  }
-};
-
-// @desc    Delete note
-// @route   DELETE /api/notes/:id
-exports.deleteNote = async (req, res) => {
-  try {
-    const note = await Note.findOneAndDelete({ _id: req.params.id, userId: req.user.id });
-    if (!note) {
-      return res.status(404).json({ success: false, message: 'Note not found' });
-    }
-
-    res.status(200).json({ success: true, message: 'Note removed successfully' });
-  } catch (error) {
-    console.error('Delete Note Error:', error);
-    res.status(500).json({ success: false, message: 'Server error deleting note' });
-  }
-};
+  const values = [req.params.id || db.id(), req.user.id, title?.trim() ?? null, content ?? null,
+    typeof category === 'string' && category.trim() || null,
+    tags === undefined ? null : JSON.stringify(db.tags(tags))];
+  const note = await db.one(editing
+    ? `UPDATE notes SET title=coalesce($3,title), content=coalesce($4,content),
+       category=coalesce($5,category), tags=coalesce($6::jsonb,tags)
+       WHERE _id=$1 AND "userId"=$2 RETURNING *`
+    : `INSERT INTO notes (_id,"userId",title,content,category,tags)
+       VALUES ($1,$2,$3,$4,coalesce($5,'General'),coalesce($6::jsonb,'[]')) RETURNING *`, values);
+  reply(res.status(editing ? 200 : 201), note);
+}
+exports.createNote = save;
+exports.updateNote = save;

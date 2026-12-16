@@ -10,6 +10,7 @@ const auth = (req, res, next) => {
 
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, secret);
+    if (decoded.storage !== 'postgres') return res.status(401).json({ success: false, message: 'Please sign in again' });
     req.user = decoded;
     next();
   } catch (error) {
